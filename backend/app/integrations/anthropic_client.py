@@ -340,3 +340,81 @@ Return ONLY the JSON object, no other text."""
     result["email_from"] = from_addr
     result["email_subject"] = subject
     return result
+
+
+async def extract_intelligence_from_email(
+    from_addr: str,
+    subject: str,
+    body: str,
+    email_id: str,
+    provider: str,
+    user_role: str | None = None,
+) -> dict | None:
+    """Extract payment information and tasks/action items from an email using AI.
+
+    Returns a structured dict with payments and tasks if found, or None if the
+    email contains no actionable intelligence.
+    """
+    client = get_anthropic_client()
+    system_prompt = get_role_system_prompt(user_role)
+
+    prompt = f"""Analyze this email and determine if it contains:
+1. Payment-related information (invoices, bills, fees, dues, payment requests, financial obligations)
+2. Tasks or action items that need to be completed (document submissions, approvals, deadlines, follow-ups)
+3. Critical document submissions (compliance documents, regulatory filings, accreditation papers, legal documents)
+
+If the email contains NONE of the above, return exactly: {{"has_payment": false, "has_tasks": false, "has_critical_document": false}}
+
+Otherwise, return a JSON object with these fields:
+
+- has_payment: boolean
+- payments: array of payment objects (empty if no payments), each with:
+  - amount: numeric amount or null if not specified
+  - currency: currency code (e.g., "INR", "USD"), default "INR"
+  - due_date: due date in YYYY-MM-DD format, or null if not specified
+  - payment_to: payee name or organization
+  - description: brief description of the payment
+
+- has_tasks: boolean
+- tasks: array of task objects (empty if no tasks), each with:
+  - title: short task title (max 100 chars)
+  - description: detailed description of what needs to be done
+  - due_date: deadline in YYYY-MM-DD format, or null if not specified
+  - priority: one of "urgent", "high", "normal", "low"
+  - category: one of "document_submission", "approval", "review", "follow_up", "payment", "compliance", "meeting_prep", "general"
+
+- has_critical_document: boolean
+- critical_document_details: string describing the critical document requirement, or empty string
+
+Email details:
+From: {from_addr}
+Subject: {subject}
+Body:
+{body[:3000]}
+
+Return ONLY the JSON object, no other text."""
+
+    response = await client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=1000,
+        system=system_prompt,
+        messages=[{"role": "user", "content": prompt}],
+    )
+
+    result = _parse_json_response(response.content[0].text)
+    if not result:
+        return None
+
+    has_anything = (
+        result.get("has_payment")
+        or result.get("has_tasks")
+        or result.get("has_critical_document")
+    )
+    if not has_anything:
+        return None
+
+    result["email_id"] = email_id
+    result["email_provider"] = provider
+    result["email_from"] = from_addr
+    result["email_subject"] = subject
+    return result

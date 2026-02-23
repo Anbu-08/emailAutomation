@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.database import Base
 from app.core.config import settings
 from app.models import User, OAuthToken, AuditLog, Trip, TripSegment, TripDocument  # noqa: F401
+from app.models import EmailPayment, EmailTask  # noqa: F401
 
 config = context.config
 

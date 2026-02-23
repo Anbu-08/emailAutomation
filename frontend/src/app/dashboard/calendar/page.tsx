@@ -14,7 +14,9 @@ import {
   Settings,
   Plus,
   Video,
+  DollarSign,
 } from "lucide-react";
+import type { PaymentCalendarItem } from "@/types/email-intelligence";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { apiFetch } from "@/lib/api";
@@ -29,6 +31,7 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<unknown[]>([]);
+  const [paymentDues, setPaymentDues] = useState<PaymentCalendarItem[]>([]);
 
   // Week navigation
   const [weekOffset, setWeekOffset] = useState(0);
@@ -69,6 +72,17 @@ export default function CalendarPage() {
         { token: accessToken || undefined }
       );
       setConflicts(conflictData.conflicts);
+
+      // Fetch payment dues for calendar overlay
+      try {
+        const paymentData = await apiFetch<{ items: PaymentCalendarItem[] }>(
+          "/api/intelligence/calendar-items",
+          { token: accessToken || undefined }
+        );
+        setPaymentDues(paymentData.items);
+      } catch {
+        // Payments overlay is optional
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch events");
     } finally {
@@ -248,11 +262,53 @@ export default function CalendarPage() {
                     {isToday && <span className="ml-2 text-xs">(Today)</span>}
                   </span>
                 </div>
-                {dayEvents.length === 0 ? (
+                {/* Payment dues for this day */}
+                {(() => {
+                  const dayPayments = paymentDues.filter(
+                    (p) => p.date === dateKey
+                  );
+                  return dayPayments.length > 0 ? (
+                    <div className="divide-y divide-[var(--border)]">
+                      {dayPayments.map((payment) => (
+                        <div
+                          key={payment.id}
+                          className="w-full text-left px-4 py-2.5 flex items-center gap-3 bg-amber-50/50 dark:bg-amber-900/10"
+                        >
+                          <div className="w-1 h-8 rounded-full flex-shrink-0 bg-amber-500" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-amber-700 dark:text-amber-400 truncate">
+                              {payment.title}
+                            </p>
+                            <p className="text-xs text-[var(--muted-foreground)]">
+                              {payment.amount
+                                ? `${payment.currency} ${payment.amount.toLocaleString()}`
+                                : "Amount TBD"}
+                              {payment.payment_to && ` · ${payment.payment_to}`}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <DollarSign className="h-3.5 w-3.5 text-amber-500" />
+                            {payment.is_critical && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400">
+                                Critical
+                              </span>
+                            )}
+                            <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                              Due
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null;
+                })()}
+
+                {/* Regular events */}
+                {dayEvents.length === 0 && paymentDues.filter((p) => p.date === dateKey).length === 0 ? (
                   <div className="px-4 py-3 text-xs text-[var(--muted-foreground)]">
                     No events
                   </div>
-                ) : (
+                ) : dayEvents.length > 0 ? (
                   <div className="divide-y divide-[var(--border)]">
                     {dayEvents.map((event) => (
                       <button
@@ -297,7 +353,7 @@ export default function CalendarPage() {
                       </button>
                     ))}
                   </div>
-                )}
+                ) : null}
               </div>
             );
           })}
