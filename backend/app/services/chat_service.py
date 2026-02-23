@@ -12,7 +12,11 @@ from app.models.conversation import Conversation, Message
 from app.models.user import User
 from app.models.travel import Trip
 from app.core.database import async_session
-from app.integrations.anthropic_client import get_anthropic_client, SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT
+from app.integrations.anthropic_client import (
+    get_anthropic_client,
+    get_role_system_prompt,
+    get_role_chat_prompt,
+)
 from app.services.email_service import get_inbox
 from app.services.calendar_service import get_events, detect_conflicts
 
@@ -300,9 +304,9 @@ async def gather_user_context(db: AsyncSession, user: User) -> str:
     return "\n\n".join(context_parts)
 
 
-def _build_enhanced_system_prompt(context: str) -> str:
+def _build_enhanced_system_prompt(context: str, user_role: str | None = None) -> str:
     """Build an enhanced system prompt that includes live user context."""
-    return f"""{CHAT_SYSTEM_PROMPT}
+    return f"""{get_role_chat_prompt(user_role)}
 
 --- LIVE DATA (REFRESHED FOR THIS MESSAGE) ---
 
@@ -319,7 +323,7 @@ async def stream_ai_response(conversation_id: str, history: list[dict], system_p
     """
     client = get_anthropic_client()
     full_response = ""
-    effective_prompt = system_prompt or SYSTEM_PROMPT
+    effective_prompt = system_prompt or get_role_system_prompt("hod")
 
     try:
         async with client.messages.stream(

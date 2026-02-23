@@ -100,6 +100,7 @@ async def api_recommend_response(
         start=body.start,
         end=body.end,
         existing_events=existing.get("events", []),
+        user_role=user.role.value,
     )
     return result
 
@@ -115,6 +116,7 @@ async def api_generate_briefing(
         organizer=body.organizer,
         description=body.description,
         attendees=body.attendees,
+        user_role=user.role.value,
     )
     return {"briefing": briefing}
 
@@ -134,6 +136,7 @@ async def api_suggest_times(
         existing_events=existing.get("events", []),
         preferred_hours=(body.preferred_start_hour, body.preferred_end_hour),
         days_ahead=body.days_ahead,
+        user_role=user.role.value,
     )
     return {"suggestions": suggestions}
 
@@ -149,5 +152,6 @@ async def api_draft_agenda(
         description=body.description,
         attendees=body.attendees,
         duration_minutes=body.duration_minutes,
+        user_role=user.role.value,
     )
     return {"agenda": agenda}

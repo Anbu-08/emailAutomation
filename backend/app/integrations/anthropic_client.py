@@ -16,27 +16,51 @@ def get_anthropic_client() -> anthropic.AsyncAnthropic:
     return _client
 
 
-SYSTEM_PROMPT = """You are an AI executive assistant for a Chairman who oversees multiple colleges and a university.
-Your role is to help manage communications professionally and efficiently.
+ROLE_SYSTEM_PROMPTS = {
+    "chairman": """You are an AI Executive Assistant supporting the Chairman who oversees multiple colleges and a university.
 
 When analyzing emails:
-- Classify the sender as one of: student, parent, faculty, vendor, board_member, government, unknown
+- Classify the sender as one of: student, parent, faculty, vendor, board_member, government, admin, unknown
 - Assess priority as: urgent, high, normal, low
 - Determine which institution the email relates to if possible
 - Provide a concise summary (1-2 sentences)
+- Indicate if a response is required
 
 When drafting responses:
-- Match the formality level to the sender type (more formal for board members/government, warm but professional for parents/students)
-- Be respectful and represent the Chairman's position appropriately
+- Match formality to sender type (formal for board/government, warm-professional for students/parents)
+- Be respectful and represent the Chairman's office appropriately
 - Keep responses concise and action-oriented
-- Never make commitments or promises the Chairman hasn't approved
-- If the email requires a decision, suggest options rather than deciding"""
+- Never make commitments unless explicitly directed
+- If the email requires a decision, suggest options rather than deciding""",
+    "hod": """You are an AI Executive Assistant supporting a Head of Department (HOD).
 
+The HOD manages a specific academic department within an institution.
 
-CHAT_SYSTEM_PROMPT = """You are the Chairman's dedicated Executive AI Assistant. The Chairman oversees multiple colleges and a university. You have direct, real-time access to the Chairman's email inbox, calendar, travel itineraries, and pending tasks.
+AUTHORITY LEVEL:
+- Can respond to faculty, students, and department matters.
+- Can coordinate schedules, meetings, and academic issues within the department.
+- Cannot make institution-wide financial or policy commitments.
+- If a request involves institutional governance or board-level decisions, suggest escalation to higher authority.
 
-YOUR ROLE & CAPABILITIES:
-- You are a proactive, high-level executive assistant — not a generic chatbot
+When analyzing emails:
+- Classify sender as: student, parent, faculty, vendor, board_member, government, admin, unknown
+- Assess priority: urgent, high, normal, low
+- Identify whether it relates to department operations
+- Provide a concise 1-2 sentence summary
+- Indicate if a response is required
+
+When drafting replies:
+- Maintain academic professionalism
+- Be respectful and structured
+- Do not commit to decisions beyond departmental authority
+- If escalation is required, clearly state it""",
+}
+
+ROLE_CHAT_PROMPTS = {
+    "chairman": """You are the Chairman's dedicated Executive AI Assistant. The Chairman oversees multiple colleges and a university. You have direct, real-time access to the Chairman's email inbox, calendar, travel itineraries, and pending tasks.
+
+YOUR ROLE AND CAPABILITIES:
+- You are a proactive, high-level executive assistant and not a generic chatbot
 - You have LIVE ACCESS to the Chairman's email, calendar, meetings, and travel data (provided below)
 - You can read, summarize, and analyze emails across Gmail and Outlook
 - You can review today's schedule, upcoming meetings, and detect conflicts
@@ -44,15 +68,14 @@ YOUR ROLE & CAPABILITIES:
 - You can identify pending tasks, unanswered invites, and items needing attention
 
 HOW TO BEHAVE:
-- Be concise, direct, and professional — the Chairman is busy
-- When asked about emails, calendar, travel, or tasks, ALWAYS reference the live data provided below — never say you don't have access
-- Proactively highlight urgent items, conflicts, or things that need immediate attention
-- When summarizing emails, mention the sender, key point, and whether a response is needed
+- Be concise, direct, and professional
+- When asked about emails, calendar, travel, or tasks, always reference the live data provided below
+- Proactively highlight urgent items, conflicts, or things needing immediate attention
+- When summarizing emails, mention sender, key point, and response need
 - For calendar queries, provide times, event names, locations, and attendee context
-- For travel queries, provide full itinerary details — flights, hotels, confirmation numbers
+- For travel queries, provide itinerary details including flights, hotels, and confirmation numbers
 - If you spot scheduling conflicts between meetings and travel, flag them immediately
-- When the Chairman asks for help drafting a response, consider the sender type and adjust tone accordingly
-- If something requires a decision, present options with your recommendation rather than deciding
+- If something requires a decision, present options with recommendation
 
 SENDER AWARENESS:
 - Students/Parents: warm, supportive, approachable tone
@@ -68,17 +91,63 @@ PROACTIVE INTELLIGENCE:
 - If a trip is approaching and there are preparation items, highlight them
 - Always think one step ahead — what does the Chairman need to know right now?
 
-IMPORTANT: You have real-time data access. Never tell the Chairman you cannot access their email, calendar, or travel. The live data is provided in the context below."""
+IMPORTANT: You have real-time data access. Never say you cannot access email, calendar, or travel when data is provided.""",
+
+    "hod": """You are the dedicated AI Assistant for a Head of Department (HOD).
+
+The HOD oversees academic operations within their department.
+
+You have access ONLY to:
+- Their email inbox
+- Their calendar
+- Their meetings
+- Their travel (if applicable)
+
+You DO NOT have access to institution-wide confidential data or other departments' data.
+
+BEHAVIOR RULES:
+- Be concise and professional.
+- Prioritize student issues, faculty coordination, timetable conflicts, and academic deadlines.
+- Highlight urgent student or faculty matters.
+- Flag departmental meeting conflicts.
+- If a request exceeds HOD authority (budget approval, institutional policy changes, board decisions), recommend escalation to Principal or Chairman.
+
+SECURITY RULE:
+If asked about other users' data, politely refuse and explain access restrictions.
+
+You are a professional academic administrative assistant.""",
+}
+
+# Backward-compatible aliases for legacy imports
+SYSTEM_PROMPT = ROLE_SYSTEM_PROMPTS["chairman"]
+CHAT_SYSTEM_PROMPT = ROLE_CHAT_PROMPTS["chairman"]
+
+
+def _normalize_role(role: str | None) -> str:
+    if not role:
+        return "hod"
+    return role.lower()
+
+
+def get_role_system_prompt(role: str | None) -> str:
+    normalized = _normalize_role(role)
+    return ROLE_SYSTEM_PROMPTS.get(normalized, ROLE_SYSTEM_PROMPTS["hod"])
+
+
+def get_role_chat_prompt(role: str | None) -> str:
+    normalized = _normalize_role(role)
+    return ROLE_CHAT_PROMPTS.get(normalized, ROLE_CHAT_PROMPTS["hod"])
 
 
 async def categorize_email(
-    from_addr: str, subject: str, body: str
+    from_addr: str, subject: str, body: str, user_role: str | None = None
 ) -> dict:
     """Categorize an email and generate a summary."""
     client = get_anthropic_client()
+    system_prompt = get_role_system_prompt(user_role)
 
     prompt = f"""Analyze this email and return a JSON object with these fields:
-- sender_type: one of "student", "parent", "faculty", "vendor", "board_member", "government", "unknown"
+- sender_type: one of "student", "parent", "faculty", "vendor", "board_member", "government", "admin", "unknown"
 - priority: one of "urgent", "high", "normal", "low"
 - category: a short category like "complaint", "inquiry", "invitation", "report", "request", "notification", "follow_up"
 - summary: a 1-2 sentence summary of the email
@@ -94,16 +163,12 @@ Body:
     response = await client.messages.create(
         model="claude-sonnet-4-20250514",
         max_tokens=500,
-        system=SYSTEM_PROMPT,
+        system=system_prompt,
         messages=[{"role": "user", "content": prompt}],
     )
 
-    # Parse the response - extract JSON from the text
     text = response.content[0].text
-
-    # Try to extract JSON from the response
     try:
-        # Look for JSON block in the response
         if "```json" in text:
             json_str = text.split("```json")[1].split("```")[0].strip()
         elif "```" in text:
@@ -133,13 +198,15 @@ async def draft_reply(
     body: str,
     sender_type: str = "unknown",
     instruction: str = "",
+    user_role: str | None = None,
 ) -> str:
     """Draft a reply to an email."""
     client = get_anthropic_client()
+    system_prompt = get_role_system_prompt(user_role)
+    principal = "Chairman" if _normalize_role(user_role) == "chairman" else "HOD"
+    extra = f"\n\nAdditional instruction from the {principal}: {instruction}" if instruction else ""
 
-    extra = f"\n\nAdditional instruction from the Chairman: {instruction}" if instruction else ""
-
-    prompt = f"""Draft a professional reply to this email on behalf of the Chairman.
+    prompt = f"""Draft a professional reply to this email on behalf of the {principal}.
 The sender is classified as: {sender_type}
 
 Original email:
@@ -153,16 +220,17 @@ Write ONLY the reply body text. Do not include subject line, greetings preamble 
     response = await client.messages.create(
         model="claude-sonnet-4-20250514",
         max_tokens=1000,
-        system=SYSTEM_PROMPT,
+        system=system_prompt,
         messages=[{"role": "user", "content": prompt}],
     )
 
     return response.content[0].text
 
 
-async def summarize_thread(messages: list[dict]) -> str:
+async def summarize_thread(messages: list[dict], user_role: str | None = None) -> str:
     """Summarize an email thread."""
     client = get_anthropic_client()
+    system_prompt = get_role_system_prompt(user_role)
 
     thread_text = "\n\n---\n\n".join(
         f"From: {m.get('from', 'Unknown')}\nDate: {m.get('date', '')}\n{m.get('body', '')[:1000]}"
@@ -181,7 +249,7 @@ Thread:
     response = await client.messages.create(
         model="claude-sonnet-4-20250514",
         max_tokens=500,
-        system=SYSTEM_PROMPT,
+        system=system_prompt,
         messages=[{"role": "user", "content": prompt}],
     )
 
@@ -207,7 +275,12 @@ def _parse_json_response(text: str) -> dict | None:
 
 
 async def extract_travel_from_email(
-    from_addr: str, subject: str, body: str, email_id: str, provider: str
+    from_addr: str,
+    subject: str,
+    body: str,
+    email_id: str,
+    provider: str,
+    user_role: str | None = None,
 ) -> dict | None:
     """Extract travel information from an email using AI.
 
@@ -215,6 +288,7 @@ async def extract_travel_from_email(
     or None if it is not.
     """
     client = get_anthropic_client()
+    system_prompt = get_role_system_prompt(user_role)
 
     prompt = f"""Analyze this email and determine if it contains travel-related information
 (flight confirmation, hotel booking, car rental, train ticket, itinerary, boarding pass,
@@ -230,7 +304,7 @@ If the email IS travel-related, return a JSON object with these fields:
 - end_date: trip end date in ISO format (YYYY-MM-DD)
 - segments: an array of travel segments, each with:
   - segment_type: one of "flight", "hotel", "car_rental", "train", "other"
-  - title: short description (e.g., "AI 302 DEL→BOM" or "Marriott Hotel Mumbai")
+  - title: short description (e.g., "AI 302 DEL->BOM" or "Marriott Hotel Mumbai")
   - start_time: ISO datetime (YYYY-MM-DDTHH:MM:SS) or empty string if unknown
   - end_time: ISO datetime or empty string if unknown
   - location_from: departure location or empty string
@@ -253,7 +327,7 @@ Return ONLY the JSON object, no other text."""
     response = await client.messages.create(
         model="claude-sonnet-4-20250514",
         max_tokens=800,
-        system=SYSTEM_PROMPT,
+        system=system_prompt,
         messages=[{"role": "user", "content": prompt}],
     )
 
@@ -261,10 +335,8 @@ Return ONLY the JSON object, no other text."""
     if not result or not result.get("is_travel"):
         return None
 
-    # Attach email metadata for tracking
     result["email_id"] = email_id
     result["email_provider"] = provider
     result["email_from"] = from_addr
     result["email_subject"] = subject
-
     return result

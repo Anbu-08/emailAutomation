@@ -81,7 +81,12 @@ async def api_categorize_email(
     user: User = Depends(get_current_user),
 ):
     """Use AI to categorize an email (sender type, priority, summary)."""
-    result = await ai_categorize(body.from_addr, body.subject, body.body)
+    result = await ai_categorize(
+        body.from_addr,
+        body.subject,
+        body.body,
+        user.role.value,
+    )
     return result
 
 
@@ -92,7 +97,12 @@ async def api_draft_reply(
 ):
     """Use AI to draft a reply to an email."""
     draft = await ai_draft_response(
-        body.from_addr, body.subject, body.body, body.sender_type, body.instruction
+        body.from_addr,
+        body.subject,
+        body.body,
+        body.sender_type,
+        body.instruction,
+        user.role.value,
     )
     return {"draft": draft}
 

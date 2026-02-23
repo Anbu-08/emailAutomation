@@ -144,7 +144,7 @@ async def api_send_message(
 
     # Gather live context from email, calendar, and travel
     user_context = await gather_user_context(db, user)
-    system_prompt = _build_enhanced_system_prompt(user_context)
+    system_prompt = _build_enhanced_system_prompt(user_context, user.role.value)
 
     # Auto-generate title on first message
     if conv.get("message_count", 0) <= 1:

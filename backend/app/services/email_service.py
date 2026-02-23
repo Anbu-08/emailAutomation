@@ -163,10 +163,10 @@ async def get_email_detail(
 
 
 async def ai_categorize(
-    from_addr: str, subject: str, body: str
+    from_addr: str, subject: str, body: str, user_role: str | None = None
 ) -> dict:
     """Use AI to categorize an email."""
-    return await categorize_email(from_addr, subject, body)
+    return await categorize_email(from_addr, subject, body, user_role=user_role)
 
 
 async def ai_draft_response(
@@ -175,9 +175,17 @@ async def ai_draft_response(
     body: str,
     sender_type: str = "unknown",
     instruction: str = "",
+    user_role: str | None = None,
 ) -> str:
     """Use AI to draft a reply."""
-    return await draft_reply(from_addr, subject, body, sender_type, instruction)
+    return await draft_reply(
+        from_addr,
+        subject,
+        body,
+        sender_type,
+        instruction,
+        user_role=user_role,
+    )
 
 
 async def send_reply(

@@ -10,7 +10,11 @@ from sqlalchemy.orm import selectinload
 from app.models.travel import Trip, TripSegment, TripDocument
 from app.models.user import User
 from app.services.calendar_service import create_event, get_events, CalendarServiceError
-from app.integrations.anthropic_client import get_anthropic_client, SYSTEM_PROMPT, extract_travel_from_email
+from app.integrations.anthropic_client import (
+    get_anthropic_client,
+    get_role_system_prompt,
+    extract_travel_from_email,
+)
 
 
 class TravelServiceError(Exception):
@@ -300,7 +304,7 @@ async def check_travel_conflicts(
 
 # --- AI assistance ---
 
-async def ai_travel_summary(trip_data: dict) -> str:
+async def ai_travel_summary(trip_data: dict, user_role: str | None = None) -> str:
     """Generate an AI summary/checklist for a trip."""
     client = get_anthropic_client()
 
@@ -312,7 +316,8 @@ async def ai_travel_summary(trip_data: dict) -> str:
         if seg.get("confirmation_number"):
             segments_text += f" [Conf: {seg['confirmation_number']}]"
 
-    prompt = f"""Create a concise travel summary and preparation checklist for the Chairman's upcoming trip.
+    role_label = "Chairman" if (user_role or "").lower() == "chairman" else "HOD"
+    prompt = f"""Create a concise travel summary and preparation checklist for the {role_label}'s upcoming trip.
 
 Trip: {trip_data['title']}
 Destination: {trip_data['destination']}
@@ -329,7 +334,7 @@ Provide:
     response = await client.messages.create(
         model="claude-sonnet-4-20250514",
         max_tokens=800,
-        system=SYSTEM_PROMPT,
+        system=get_role_system_prompt(user_role),
         messages=[{"role": "user", "content": prompt}],
     )
 
@@ -375,6 +380,7 @@ async def scan_emails_for_travel(
                     body=(email.get("body") or email.get("snippet", ""))[:3000],
                     email_id=email.get("id", ""),
                     provider=email.get("provider", ""),
+                    user_role=user.role.value,
                 )
             except Exception:
                 return None

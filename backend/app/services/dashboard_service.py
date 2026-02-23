@@ -9,7 +9,7 @@ from app.models.user import User
 from app.models.travel import Trip
 from app.services.email_service import get_inbox
 from app.services.calendar_service import get_events, detect_conflicts
-from app.integrations.anthropic_client import get_anthropic_client, SYSTEM_PROMPT
+from app.integrations.anthropic_client import get_anthropic_client, get_role_system_prompt
 
 
 async def get_dashboard_stats(db: AsyncSession, user: User) -> dict:
@@ -155,7 +155,7 @@ async def get_pending_actions(db: AsyncSession, user: User) -> list[dict]:
 
 
 async def generate_ai_briefing(db: AsyncSession, user: User) -> str:
-    """Generate an AI-powered daily briefing for the Chairman."""
+    """Generate an AI-powered daily briefing."""
     now = datetime.now(timezone.utc)
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     today_end = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).isoformat()
@@ -217,7 +217,8 @@ async def generate_ai_briefing(db: AsyncSession, user: User) -> str:
     # Generate briefing
     client = get_anthropic_client()
 
-    prompt = f"""Generate a concise daily briefing for the Chairman. Today is {now.strftime('%A, %B %d, %Y')}.
+    role_label = "Chairman" if user.role.value == "chairman" else "HOD"
+    prompt = f"""Generate a concise daily briefing for the {role_label}. Today is {now.strftime('%A, %B %d, %Y')}.
 
 {email_summary}
 
@@ -238,7 +239,7 @@ Keep it concise — 150 words max. Use a professional but warm tone."""
     response = await client.messages.create(
         model="claude-sonnet-4-20250514",
         max_tokens=400,
-        system=SYSTEM_PROMPT,
+        system=get_role_system_prompt(user.role.value),
         messages=[{"role": "user", "content": prompt}],
     )
 

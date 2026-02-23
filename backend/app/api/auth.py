@@ -50,6 +50,7 @@ class UserResponse(BaseModel):
     id: str
     email: str
     full_name: str
+    role: str
     google_connected: bool
     microsoft_connected: bool
 
@@ -76,7 +77,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     await db.refresh(user)
 
     return {
-        "access_token": create_access_token(user.id),
+        "access_token": create_access_token(user.id, user.role.value),
         "refresh_token": create_refresh_token(user.id),
         "user": _user_dict(user),
     }
@@ -117,7 +118,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
     await db.commit()
 
     return {
-        "access_token": create_access_token(user.id),
+        "access_token": create_access_token(user.id, user.role.value),
         "refresh_token": create_refresh_token(user.id),
         "user": _user_dict(user),
     }
@@ -144,7 +145,7 @@ async def refresh_token(body: RefreshRequest, db: AsyncSession = Depends(get_db)
         )
 
     return {
-        "access_token": create_access_token(user.id),
+        "access_token": create_access_token(user.id, user.role.value),
         "refresh_token": create_refresh_token(user.id),
         "user": _user_dict(user),
     }
@@ -160,6 +161,7 @@ def _user_dict(user: User) -> dict:
         "id": user.id,
         "email": user.email,
         "full_name": user.full_name,
+        "role": user.role.value,
         "google_connected": user.google_connected,
         "microsoft_connected": user.microsoft_connected,
     }

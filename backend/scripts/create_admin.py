@@ -1,7 +1,7 @@
-"""Create an initial admin user for the application.
+"""Create an initial user for the application.
 
 Usage:
-    python -m scripts.create_admin --email admin@example.com --name "Chairman Name" --password yourpassword
+    python -m scripts.create_admin --email admin@example.com --name "Chairman Name" --password yourpassword --role chairman
 """
 import argparse
 import sys
@@ -16,14 +16,20 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import Base
 from app.core.security import hash_password
-from app.models.user import User
+from app.models.user import User, UserRole
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create an admin user")
-    parser.add_argument("--email", required=True, help="Admin email address")
+    parser = argparse.ArgumentParser(description="Create a user")
+    parser.add_argument("--email", required=True, help="User email address")
     parser.add_argument("--name", required=True, help="Full name")
     parser.add_argument("--password", required=True, help="Password")
+    parser.add_argument(
+        "--role",
+        choices=[role.value for role in UserRole],
+        default=UserRole.chairman.value,
+        help="User role (default: chairman)",
+    )
     args = parser.parse_args()
 
     engine = create_engine(settings.database_url_sync)
@@ -42,10 +48,11 @@ def main():
             email=args.email,
             full_name=args.name,
             hashed_password=hash_password(args.password),
+            role=UserRole(args.role),
         )
         session.add(user)
         session.commit()
-        print(f"Admin user created: {args.email}")
+        print(f"User created: {args.email} (role={args.role})")
 
 
 if __name__ == "__main__":

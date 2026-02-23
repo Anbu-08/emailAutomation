@@ -1,10 +1,16 @@
 import uuid
 from datetime import datetime, timezone
+import enum
 
-from sqlalchemy import String, Boolean, DateTime
+from sqlalchemy import String, Boolean, DateTime, Enum
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+
+
+class UserRole(str, enum.Enum):
+    chairman = "chairman"
+    hod = "hod"
 
 
 class User(Base):
@@ -15,6 +21,12 @@ class User(Base):
     )
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole, name="user_role"),
+        nullable=False,
+        default=UserRole.chairman,
+        server_default=UserRole.chairman.value,
+    )
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     google_connected: Mapped[bool] = mapped_column(Boolean, default=False)

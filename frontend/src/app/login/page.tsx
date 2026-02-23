@@ -25,6 +25,7 @@ export default function LoginPage() {
           id: string;
           email: string;
           full_name: string;
+          role: string;
           google_connected: boolean;
           microsoft_connected: boolean;
         };

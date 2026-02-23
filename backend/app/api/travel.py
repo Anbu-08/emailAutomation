@@ -271,7 +271,7 @@ async def api_trip_summary(
     """Get an AI-generated travel summary and checklist."""
     try:
         trip_data = await get_trip(db, user, trip_id)
-        summary = await ai_travel_summary(trip_data)
+        summary = await ai_travel_summary(trip_data, user.role.value)
         return {"trip_id": trip_id, "summary": summary}
     except TravelServiceError as e:
         raise HTTPException(status_code=404, detail=str(e))
