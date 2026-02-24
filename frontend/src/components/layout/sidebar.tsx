@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   X,
+  ListTodo,
 } from "lucide-react";
 import { useState } from "react";
 import { useAuthStore } from "@/stores/auth-store";
@@ -23,6 +24,7 @@ const navigation = [
   { name: "Email", href: "/dashboard/email", icon: Mail },
   { name: "Calendar", href: "/dashboard/calendar", icon: Calendar },
   { name: "Meetings", href: "/dashboard/meetings", icon: Users },
+  { name: "Tasks", href: "/dashboard/tasks", icon: ListTodo },
   { name: "Travel", href: "/dashboard/travel", icon: Plane },
   { name: "Chat", href: "/dashboard/chat", icon: MessageSquare },
   { name: "Settings", href: "/dashboard/settings", icon: Settings },

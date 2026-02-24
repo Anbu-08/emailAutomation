@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.api import auth, oauth, dashboard, email, calendar, meetings, travel, chat
+from app.api import auth, oauth, dashboard, email, calendar, meetings, travel, chat, email_intelligence
 
 app = FastAPI(
     title=settings.app_name,
@@ -29,6 +29,7 @@ app.include_router(calendar.router)
 app.include_router(meetings.router)
 app.include_router(travel.router)
 app.include_router(chat.router)
+app.include_router(email_intelligence.router)
 
 
 @app.get("/api/health")
