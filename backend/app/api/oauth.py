@@ -18,6 +18,7 @@ from app.integrations.gmail import (
     get_google_auth_url,
     exchange_google_code,
     GOOGLE_SCOPES,
+    GmailClient,
 )
 from app.integrations.microsoft_graph import (
     get_microsoft_auth_url,
@@ -72,9 +73,19 @@ async def google_callback(
     if "expires_in" in tokens:
         expiry = datetime.now(timezone.utc) + timedelta(seconds=tokens["expires_in"])
 
+    # Fetch Gmail address
+    provider_email = None
+    gmail_client = GmailClient(tokens["access_token"])
+    try:
+        profile = await gmail_client.get_profile()
+        provider_email = profile.get("emailAddress")
+    except Exception as e:
+        print(f"Warning: could not fetch Google profile: {e}")
+
     oauth_token = OAuthToken(
         user_id=user_id,
         provider="google",
+        provider_email=provider_email,
         access_token_encrypted=encrypt_token(tokens["access_token"]),
         refresh_token_encrypted=encrypt_token(tokens.get("refresh_token", "")),
         token_expiry=expiry,
@@ -89,6 +100,15 @@ async def google_callback(
         user.google_connected = True
 
     await db.commit()
+
+    # Start Gmail Watch if Pub/Sub topic is configured
+    if settings.google_pubsub_topic:
+        try:
+            gmail_client = GmailClient(tokens["access_token"])
+            watch_response = await gmail_client.watch(settings.google_pubsub_topic, label_ids=["INBOX"])
+            print(f"✅ GMAIL WATCH SUCCESS: {watch_response}")
+        except Exception as e:
+            print(f"❌ GMAIL WATCH FAILED: {e}")
 
     # Redirect back to frontend settings page
     return RedirectResponse(url=f"{settings.frontend_url}/dashboard/settings?connected=google")

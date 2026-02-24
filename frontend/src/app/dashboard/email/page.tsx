@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { apiFetch } from "@/lib/api";
+import { useWebsocket } from "@/hooks/use-websocket";
 import type { Email, InboxResponse, SendEmailResponse } from "@/types/email";
 
 type ProviderFilter = "all" | "google" | "microsoft";
@@ -67,6 +68,7 @@ export default function EmailPage() {
   const [composeError, setComposeError] = useState<string | null>(null);
 
   const isConnected = user?.google_connected || user?.microsoft_connected;
+  const { lastMessage } = useWebsocket();
 
   const fetchInbox = useCallback(async () => {
     if (!isConnected) return;
@@ -90,6 +92,14 @@ export default function EmailPage() {
       setLoading(false);
     }
   }, [isConnected, providerFilter, query, accessToken]);
+
+  // Listen for real-time updates
+  useEffect(() => {
+    if (lastMessage?.type === "gmail_update") {
+      console.log("Real-time Gmail update received, refreshing inbox...");
+      fetchInbox();
+    }
+  }, [lastMessage, fetchInbox]);
 
   useEffect(() => {
     fetchInbox();

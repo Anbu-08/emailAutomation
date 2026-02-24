@@ -166,6 +166,17 @@ class GmailClient:
         """Get the user's Gmail profile."""
         return await self._request("GET", "/users/me/profile")
 
+    async def watch(self, topic_name: str, label_ids: list[str] | None = None) -> dict:
+        """Set up Gmail push notifications to a Pub/Sub topic."""
+        body = {"topicName": topic_name}
+        if label_ids:
+            body["labelIds"] = label_ids
+        return await self._request("POST", "/users/me/watch", json=body)
+
+    async def stop_watch(self) -> dict:
+        """Stop Gmail push notifications."""
+        return await self._request("POST", "/users/me/stop")
+
 
 def parse_gmail_message(raw_message: dict) -> dict:
     """Parse a raw Gmail API message into a clean dict."""

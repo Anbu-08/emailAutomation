@@ -17,6 +17,7 @@ class OAuthToken(Base):
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     provider: Mapped[str] = mapped_column(String(20), nullable=False)  # "google" or "microsoft"
+    provider_email: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     access_token_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
     refresh_token_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
     token_expiry: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

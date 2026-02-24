@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # Google OAuth
     google_client_id: str = ""
     google_client_secret: str = ""
+    google_pubsub_topic: str = ""
 
     # Microsoft OAuth
     microsoft_client_id: str = ""
