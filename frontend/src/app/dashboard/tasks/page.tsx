@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-store";
+import { useWebsocket } from "@/hooks/use-websocket";
 import { apiFetch } from "@/lib/api";
 import type {
     EmailTask,
@@ -24,6 +26,8 @@ import {
     CalendarDays,
     Tag,
     ChevronDown,
+    Sparkles,
+    ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -81,15 +85,22 @@ function getDueUrgency(dateStr: string | null): string {
 
 export default function TasksPage() {
     const accessToken = useAuthStore((s) => s.accessToken);
+    const router = useRouter();
 
     const [tasks, setTasks] = useState<EmailTask[]>([]);
     const [payments, setPayments] = useState<EmailPayment[]>([]);
     const [summary, setSummary] = useState<IntelligenceSummary | null>(null);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [scanning, setScanning] = useState(false);
     const [scanResult, setScanResult] = useState<ScanResponse | null>(null);
     const [activeTab, setActiveTab] = useState<TabFilter>("all");
     const [view, setView] = useState<"tasks" | "payments">("tasks");
+
+    // Selection state for detail view
+    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [selectedItem, setSelectedItem] = useState<EmailTask | EmailPayment | null>(null);
+
+    const { lastMessage } = useWebsocket();
 
     const fetchData = useCallback(async () => {
         if (!accessToken) return;
@@ -109,6 +120,15 @@ export default function TasksPage() {
             setLoading(false);
         }
     }, [accessToken]);
+
+    // Listen for real-time updates
+    useEffect(() => {
+        if (lastMessage?.type === "gmail_update") {
+            console.log("Real-time Gmail update received, refreshing tasks...");
+            // Optionally we could trigger a scan first
+            fetchData();
+        }
+    }, [lastMessage, fetchData]);
 
     useEffect(() => {
         fetchData();
@@ -140,7 +160,15 @@ export default function TasksPage() {
                 method: "PATCH",
                 body: JSON.stringify({ status: newStatus }),
             });
-            await fetchData();
+
+            // Update local state
+            setTasks(prev => prev.map(t => t.id === taskId ? { ...t, status: newStatus as any } : t));
+            if (selectedId === taskId && selectedItem) {
+                setSelectedItem({ ...selectedItem, status: newStatus as any });
+            }
+
+            // Re-fetch summary in background
+            apiFetch<IntelligenceSummary>("/api/intelligence/summary", { token: accessToken }).then(setSummary);
         } catch {
             // ignore
         }
@@ -154,7 +182,15 @@ export default function TasksPage() {
                 method: "PATCH",
                 body: JSON.stringify({ status: newStatus }),
             });
-            await fetchData();
+
+            // Update local state
+            setPayments(prev => prev.map(p => p.id === paymentId ? { ...p, status: newStatus as any } : p));
+            if (selectedId === paymentId && selectedItem) {
+                setSelectedItem({ ...selectedItem, status: newStatus as any });
+            }
+
+            // Re-fetch summary in background
+            apiFetch<IntelligenceSummary>("/api/intelligence/summary", { token: accessToken }).then(setSummary);
         } catch {
             // ignore
         }
@@ -168,6 +204,8 @@ export default function TasksPage() {
             if (activeTab === "pending") return p.status === "pending" || p.status === "overdue";
             return true;
         });
+
+    const activeList = view === "tasks" ? filteredTasks : filteredPayments;
 
     const tabs: { key: TabFilter; label: string; count: number }[] = [
         { key: "all", label: "All", count: view === "tasks" ? tasks.length : payments.length },
@@ -192,121 +230,94 @@ export default function TasksPage() {
         },
     ];
 
+    function handleSelectItem(item: EmailTask | EmailPayment) {
+        setSelectedId(item.id);
+        setSelectedItem(item);
+    }
+
     return (
         <div className="space-y-6">
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-[var(--foreground)]">
-                        Tasks & Payments
-                    </h1>
+                    <h1 className="text-2xl font-bold text-[var(--foreground)]">Tasks & Payments</h1>
                     <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                        AI-extracted action items and payment obligations from your emails
+                        AI-extracted action items from your emails
                     </p>
                 </div>
-                <button
-                    onClick={handleScan}
-                    disabled={scanning}
-                    className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:from-purple-700 hover:to-indigo-700 transition-all disabled:opacity-50 shadow-lg shadow-purple-500/25"
-                >
-                    {scanning ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                        <Search className="h-4 w-4" />
-                    )}
-                    {scanning ? "Scanning Emails..." : "Scan Emails"}
-                </button>
+                <div className="flex items-center gap-2">
+                    <button
+                        onClick={handleScan}
+                        disabled={scanning}
+                        className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--accent)] transition-colors disabled:opacity-50"
+                    >
+                        {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+                        Sync Emails
+                    </button>
+                    <button
+                        onClick={() => fetchData()}
+                        disabled={loading}
+                        className="p-2 rounded-lg border border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--accent)] transition-colors disabled:opacity-50"
+                    >
+                        <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+                    </button>
+                </div>
             </div>
 
-            {/* Scan Result Banner */}
+            {/* Scan Results Banner (Flight UI Style) */}
             {scanResult && (
-                <div className="rounded-xl border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 p-4 text-sm">
-                    <div className="flex items-center gap-2 text-green-700 dark:text-green-400 font-medium">
-                        <CheckCircle2 className="h-4 w-4" />
+                <div className="rounded-xl border border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20 p-4">
+                    <h3 className="text-sm font-semibold text-[var(--foreground)] flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-green-500" />
                         Scan Complete
-                    </div>
-                    <p className="mt-1 text-green-600 dark:text-green-400">
-                        Scanned {scanResult.emails_scanned} emails · Found{" "}
-                        {scanResult.payments_found} payment{scanResult.payments_found !== 1 ? "s" : ""} and{" "}
-                        {scanResult.tasks_found} task{scanResult.tasks_found !== 1 ? "s" : ""}
-                        {scanResult.skipped > 0 && ` · ${scanResult.skipped} already scanned`}
+                    </h3>
+                    <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                        Scanned {scanResult.emails_scanned} emails — Found {scanResult.tasks_found} tasks and {scanResult.payments_found} payments.
+                        {scanResult.skipped > 0 && ` ${scanResult.skipped} emails were already up to date.`}
                     </p>
                 </div>
             )}
 
-            {/* Summary Cards */}
+            {/* Summary Row */}
             {summary && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-sm">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/20">
-                                <ListTodo className="h-5 w-5 text-blue-500" />
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    {[
+                        { label: "Active Tasks", value: summary.active_tasks, icon: ListTodo, color: "text-blue-500", bg: "bg-blue-50 dark:bg-blue-900/20" },
+                        { label: "Pending Payments", value: summary.pending_payments, icon: DollarSign, color: "text-orange-500", bg: "bg-orange-50 dark:bg-orange-900/20" },
+                        { label: "Overdue", value: summary.overdue_payments, icon: AlertTriangle, color: "text-red-500", bg: "bg-red-50 dark:bg-red-900/20" },
+                        { label: "Completed", value: summary.completed_tasks, icon: CheckCircle2, color: "text-green-500", bg: "bg-green-50 dark:bg-green-900/20" },
+                    ].map((stat, i) => (
+                        <div key={i} className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-sm flex items-center gap-4">
+                            <div className={cn("h-10 w-10 rounded-lg flex items-center justify-center", stat.bg)}>
+                                <stat.icon className={cn("h-5 w-5", stat.color)} />
                             </div>
                             <div>
-                                <p className="text-xs text-[var(--muted-foreground)]">Active Tasks</p>
-                                <p className="text-xl font-bold text-[var(--foreground)]">{summary.active_tasks}</p>
+                                <p className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase tracking-tight">{stat.label}</p>
+                                <p className="text-xl font-bold text-[var(--foreground)]">{stat.value}</p>
                             </div>
                         </div>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-sm">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 dark:bg-orange-900/20">
-                                <DollarSign className="h-5 w-5 text-orange-500" />
-                            </div>
-                            <div>
-                                <p className="text-xs text-[var(--muted-foreground)]">Pending Payments</p>
-                                <p className="text-xl font-bold text-[var(--foreground)]">{summary.pending_payments}</p>
-                            </div>
-                        </div>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-sm">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-50 dark:bg-red-900/20">
-                                <AlertTriangle className="h-5 w-5 text-red-500" />
-                            </div>
-                            <div>
-                                <p className="text-xs text-[var(--muted-foreground)]">Overdue</p>
-                                <p className="text-xl font-bold text-[var(--foreground)]">{summary.overdue_payments}</p>
-                            </div>
-                        </div>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-sm">
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-50 dark:bg-green-900/20">
-                                <CheckCircle2 className="h-5 w-5 text-green-500" />
-                            </div>
-                            <div>
-                                <p className="text-xs text-[var(--muted-foreground)]">Completed</p>
-                                <p className="text-xl font-bold text-[var(--foreground)]">{summary.completed_tasks}</p>
-                            </div>
-                        </div>
-                    </div>
+                    ))}
                 </div>
             )}
 
-            {/* View Toggle + Filter Tabs */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                {/* View toggle */}
-                <div className="flex rounded-lg border border-[var(--border)] overflow-hidden">
+            {/* View Toggle + Filter Tabs (Flight UI Style) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex bg-[var(--accent)] p-1 rounded-xl w-fit">
                     <button
-                        onClick={() => { setView("tasks"); setActiveTab("all"); }}
+                        onClick={() => { setView("tasks"); setActiveTab("all"); setSelectedId(null); setSelectedItem(null); }}
                         className={cn(
-                            "px-4 py-2 text-sm font-medium transition-colors flex items-center gap-2",
-                            view === "tasks"
-                                ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                                : "bg-[var(--background)] text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+                            "px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2",
+                            view === "tasks" ? "bg-[var(--background)] shadow-sm text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                         )}
                     >
                         <ListTodo className="h-4 w-4" />
                         Tasks
                     </button>
                     <button
-                        onClick={() => { setView("payments"); setActiveTab("all"); }}
+                        onClick={() => { setView("payments"); setActiveTab("all"); setSelectedId(null); setSelectedItem(null); }}
                         className={cn(
-                            "px-4 py-2 text-sm font-medium transition-colors flex items-center gap-2",
-                            view === "payments"
-                                ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                                : "bg-[var(--background)] text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+                            "px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2",
+                            view === "payments" ? "bg-[var(--background)] shadow-sm text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                         )}
                     >
                         <DollarSign className="h-4 w-4" />
@@ -314,8 +325,7 @@ export default function TasksPage() {
                     </button>
                 </div>
 
-                {/* Filter tabs */}
-                <div className="flex gap-1">
+                <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0">
                     {tabs
                         .filter((t) => !(view === "payments" && t.key === "in_progress"))
                         .map((tab) => (
@@ -323,10 +333,8 @@ export default function TasksPage() {
                                 key={tab.key}
                                 onClick={() => setActiveTab(tab.key)}
                                 className={cn(
-                                    "px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
-                                    activeTab === tab.key
-                                        ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                                        : "text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+                                    "px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap",
+                                    activeTab === tab.key ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
                                 )}
                             >
                                 {tab.label} ({tab.count})
@@ -335,264 +343,204 @@ export default function TasksPage() {
                 </div>
             </div>
 
-            {/* Loading */}
-            {loading && (
-                <div className="flex items-center justify-center py-12">
-                    <Loader2 className="h-6 w-6 animate-spin text-[var(--muted-foreground)]" />
-                </div>
-            )}
-
-            {/* Tasks View */}
-            {!loading && view === "tasks" && (
-                <div className="space-y-3">
-                    {filteredTasks.length === 0 ? (
+            {/* Main Content Split View (Flight UI Style) */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 min-h-[500px]">
+                {/* List Column */}
+                <div className="lg:col-span-1 space-y-3">
+                    {loading && activeList.length === 0 ? (
+                        <div className="flex justify-center py-12">
+                            <Loader2 className="h-8 w-8 animate-spin text-[var(--muted-foreground)]" />
+                        </div>
+                    ) : activeList.length === 0 ? (
                         <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-12 text-center shadow-sm">
-                            <ListTodo className="h-12 w-12 mx-auto text-[var(--muted-foreground)]" />
-                            <h3 className="mt-4 text-lg font-semibold text-[var(--foreground)]">
-                                No Tasks Found
-                            </h3>
-                            <p className="mt-2 text-sm text-[var(--muted-foreground)] max-w-sm mx-auto">
-                                Click &quot;Scan Emails&quot; to let AI extract tasks and deadlines from your inbox.
+                            <ListTodo className="h-10 w-10 mx-auto text-[var(--muted-foreground)]" />
+                            <p className="mt-3 text-sm text-[var(--muted-foreground)]">
+                                No {view} found.
                             </p>
                         </div>
                     ) : (
-                        filteredTasks.map((task) => {
-                            const StatusIcon = STATUS_ICONS[task.status] || Circle;
+                        activeList.map((item) => {
+                            const isTask = "priority" in item;
+                            const status = item.status;
                             return (
-                                <div
-                                    key={task.id}
+                                <button
+                                    key={item.id}
+                                    onClick={() => handleSelectItem(item)}
                                     className={cn(
-                                        "rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-sm transition-all hover:shadow-md",
-                                        task.status === "completed" && "opacity-60"
+                                        "w-full rounded-xl border p-4 text-left transition-all shadow-sm group",
+                                        selectedId === item.id
+                                            ? "border-[var(--primary)] bg-[var(--accent)]"
+                                            : "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--accent)]"
                                     )}
                                 >
-                                    <div className="flex items-start gap-3">
-                                        {/* Status toggle */}
-                                        <button
-                                            onClick={() => {
-                                                const next =
-                                                    task.status === "pending"
-                                                        ? "in_progress"
-                                                        : task.status === "in_progress"
-                                                            ? "completed"
-                                                            : "pending";
-                                                handleUpdateTaskStatus(task.id, next);
-                                            }}
-                                            className="mt-0.5 flex-shrink-0"
-                                            title={`Status: ${task.status}`}
-                                        >
-                                            <StatusIcon
-                                                className={cn(
-                                                    "h-5 w-5 transition-colors",
-                                                    task.status === "completed"
-                                                        ? "text-green-500"
-                                                        : task.status === "in_progress"
-                                                            ? "text-blue-500"
-                                                            : "text-[var(--muted-foreground)] hover:text-blue-500"
-                                                )}
-                                            />
-                                        </button>
-
+                                    <div className="flex items-start justify-between">
                                         <div className="flex-1 min-w-0">
-                                            {/* Title row */}
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                                <h3
-                                                    className={cn(
-                                                        "text-sm font-semibold text-[var(--foreground)]",
-                                                        task.status === "completed" && "line-through"
-                                                    )}
-                                                >
-                                                    {task.title}
-                                                </h3>
-                                                <span
-                                                    className={cn(
-                                                        "text-[10px] px-2 py-0.5 rounded-full font-medium uppercase",
-                                                        PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.normal
-                                                    )}
-                                                >
-                                                    {task.priority}
-                                                </span>
+                                            <h3 className={cn(
+                                                "font-medium truncate transition-colors",
+                                                status === "completed" || status === "paid" ? "text-[var(--muted-foreground)] line-through" : "text-[var(--foreground)]"
+                                            )}>
+                                                {isTask ? (item as EmailTask).title : (item as EmailPayment).payment_to || "Payment"}
+                                            </h3>
+                                            <div className="mt-1 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                                                <CalendarDays className="h-3.5 w-3.5" />
+                                                <span>{item.due_date ? new Date(item.due_date).toLocaleDateString() : "No due date"}</span>
                                             </div>
-
-                                            {/* Description */}
-                                            {task.description && (
-                                                <p className="mt-1 text-xs text-[var(--muted-foreground)] line-clamp-2">
-                                                    {task.description}
-                                                </p>
-                                            )}
-
-                                            {/* Meta row */}
-                                            <div className="mt-2 flex items-center gap-4 text-xs text-[var(--muted-foreground)] flex-wrap">
-                                                {task.due_date && (
-                                                    <span className={cn("flex items-center gap-1", getDueUrgency(task.due_date))}>
-                                                        <CalendarDays className="h-3 w-3" />
-                                                        {new Date(task.due_date).toLocaleDateString([], {
-                                                            month: "short",
-                                                            day: "numeric",
-                                                            year: "numeric",
-                                                        })}
-                                                        <span className="font-medium ml-1">
-                                                            ({getDaysUntil(task.due_date)})
-                                                        </span>
+                                            <div className="mt-2 flex items-center gap-2">
+                                                <span className={cn(
+                                                    "inline-block rounded-full px-2 py-0.5 text-[10px] font-medium uppercase",
+                                                    status === "completed" || status === "paid" ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" :
+                                                        status === "overdue" ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400" :
+                                                            "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
+                                                )}>
+                                                    {status}
+                                                </span>
+                                                {!isTask && (item as EmailPayment).amount && (
+                                                    <span className="text-xs font-bold text-[var(--foreground)]">
+                                                        {(item as EmailPayment).currency} {(item as EmailPayment).amount?.toLocaleString()}
                                                     </span>
                                                 )}
-                                                <span className="flex items-center gap-1">
-                                                    <Tag className="h-3 w-3" />
-                                                    {CATEGORY_LABELS[task.category] || task.category}
-                                                </span>
-                                                <span className="flex items-center gap-1 truncate max-w-[200px]">
-                                                    <Mail className="h-3 w-3" />
-                                                    {task.email_from}
-                                                </span>
                                             </div>
                                         </div>
-
-                                        {/* Status dropdown */}
-                                        <div className="relative flex-shrink-0">
-                                            <select
-                                                value={task.status}
-                                                onChange={(e) => handleUpdateTaskStatus(task.id, e.target.value)}
-                                                className="appearance-none rounded-lg border border-[var(--border)] bg-[var(--background)] pl-2 pr-6 py-1 text-xs text-[var(--foreground)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
-                                            >
-                                                <option value="pending">Pending</option>
-                                                <option value="in_progress">In Progress</option>
-                                                <option value="completed">Completed</option>
-                                            </select>
-                                            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-[var(--muted-foreground)] pointer-events-none" />
-                                        </div>
+                                        <ChevronRight className="h-5 w-5 flex-shrink-0 text-[var(--muted-foreground)] group-hover:translate-x-1 transition-transform" />
                                     </div>
-                                </div>
+                                </button>
                             );
                         })
                     )}
                 </div>
-            )}
 
-            {/* Payments View */}
-            {!loading && view === "payments" && (
-                <div className="space-y-3">
-                    {filteredPayments.length === 0 ? (
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-12 text-center shadow-sm">
-                            <DollarSign className="h-12 w-12 mx-auto text-[var(--muted-foreground)]" />
-                            <h3 className="mt-4 text-lg font-semibold text-[var(--foreground)]">
-                                No Payments Found
-                            </h3>
-                            <p className="mt-2 text-sm text-[var(--muted-foreground)] max-w-sm mx-auto">
-                                Click &quot;Scan Emails&quot; to detect payment obligations and due dates.
-                            </p>
-                        </div>
-                    ) : (
-                        filteredPayments.map((payment) => (
-                            <div
-                                key={payment.id}
-                                className={cn(
-                                    "rounded-xl border bg-[var(--background)] p-4 shadow-sm transition-all hover:shadow-md",
-                                    payment.status === "overdue"
-                                        ? "border-red-300 dark:border-red-800"
-                                        : payment.status === "paid"
-                                            ? "border-green-300 dark:border-green-800 opacity-60"
-                                            : "border-[var(--border)]"
-                                )}
-                            >
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="flex-1 min-w-0">
-                                        {/* Header */}
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                            <DollarSign
-                                                className={cn(
-                                                    "h-4 w-4 flex-shrink-0",
-                                                    payment.status === "overdue"
-                                                        ? "text-red-500"
-                                                        : payment.status === "paid"
-                                                            ? "text-green-500"
-                                                            : "text-orange-500"
-                                                )}
-                                            />
-                                            <h3 className="text-sm font-semibold text-[var(--foreground)]">
-                                                {payment.payment_to || "Payment"}
-                                            </h3>
-                                            {payment.is_critical_document && (
-                                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 font-medium uppercase">
-                                                    Critical Document
-                                                </span>
-                                            )}
-                                            <span
-                                                className={cn(
-                                                    "text-[10px] px-2 py-0.5 rounded-full font-medium uppercase",
-                                                    payment.status === "overdue"
-                                                        ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"
-                                                        : payment.status === "paid"
-                                                            ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-                                                            : "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400"
-                                                )}
-                                            >
-                                                {payment.status}
+                {/* Detail Column */}
+                <div className="lg:col-span-2">
+                    {selectedItem ? (
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-sm sticky top-6">
+                            <div className="p-6 space-y-6">
+                                {/* Header */}
+                                <div className="flex items-start justify-between">
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2">
+                                            {view === "tasks" ? <ListTodo className="h-5 w-5 text-blue-500" /> : <DollarSign className="h-5 w-5 text-orange-500" />}
+                                            <span className="text-xs font-medium text-[var(--muted-foreground)] uppercase tracking-wider">
+                                                {view === "tasks" ? (selectedItem as EmailTask).category : "Payment Details"}
                                             </span>
                                         </div>
-
-                                        {/* Amount */}
-                                        {payment.amount !== null && (
-                                            <p className="mt-1 text-lg font-bold text-[var(--foreground)]">
-                                                {payment.currency} {payment.amount.toLocaleString()}
-                                            </p>
-                                        )}
-
-                                        {/* Description */}
-                                        {payment.description && (
-                                            <p className="mt-1 text-xs text-[var(--muted-foreground)] line-clamp-2">
-                                                {payment.description}
-                                            </p>
-                                        )}
-
-                                        {/* Meta */}
-                                        <div className="mt-2 flex items-center gap-4 text-xs text-[var(--muted-foreground)] flex-wrap">
-                                            {payment.due_date && (
-                                                <span className={cn("flex items-center gap-1", getDueUrgency(payment.due_date))}>
-                                                    <CalendarDays className="h-3 w-3" />
-                                                    Due:{" "}
-                                                    {new Date(payment.due_date).toLocaleDateString([], {
-                                                        month: "short",
-                                                        day: "numeric",
-                                                        year: "numeric",
-                                                    })}
-                                                    <span className="font-medium ml-1">
-                                                        ({getDaysUntil(payment.due_date)})
-                                                    </span>
-                                                </span>
-                                            )}
-                                            <span className="flex items-center gap-1 truncate max-w-[200px]">
-                                                <Mail className="h-3 w-3" />
-                                                {payment.email_from}
-                                            </span>
-                                        </div>
-
-                                        {/* Critical document details */}
-                                        {payment.is_critical_document && payment.critical_document_details && (
-                                            <div className="mt-2 rounded-lg bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-400">
-                                                <strong>Critical:</strong> {payment.critical_document_details}
-                                            </div>
-                                        )}
+                                        <h2 className="text-xl font-bold text-[var(--foreground)]">
+                                            {view === "tasks" ? (selectedItem as EmailTask).title : (selectedItem as EmailPayment).payment_to}
+                                        </h2>
                                     </div>
-
-                                    {/* Status dropdown */}
-                                    <div className="relative flex-shrink-0">
+                                    <div className="flex items-center gap-2">
                                         <select
-                                            value={payment.status}
-                                            onChange={(e) => handleUpdatePaymentStatus(payment.id, e.target.value)}
-                                            className="appearance-none rounded-lg border border-[var(--border)] bg-[var(--background)] pl-2 pr-6 py-1 text-xs text-[var(--foreground)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                                            value={selectedItem.status}
+                                            onChange={(e) => view === "tasks" ? handleUpdateTaskStatus(selectedItem.id, e.target.value) : handleUpdatePaymentStatus(selectedItem.id, e.target.value)}
+                                            className="appearance-none rounded-lg border border-[var(--border)] bg-[var(--background)] pl-3 pr-8 py-1.5 text-xs font-medium text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                                         >
-                                            <option value="pending">Pending</option>
-                                            <option value="paid">Paid</option>
-                                            <option value="overdue">Overdue</option>
+                                            {view === "tasks" ? (
+                                                <>
+                                                    <option value="pending">Pending</option>
+                                                    <option value="in_progress">In Progress</option>
+                                                    <option value="completed">Completed</option>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <option value="pending">Pending</option>
+                                                    <option value="paid">Paid</option>
+                                                    <option value="overdue">Overdue</option>
+                                                </>
+                                            )}
                                         </select>
-                                        <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-[var(--muted-foreground)] pointer-events-none" />
                                     </div>
                                 </div>
+
+                                {/* Main Info Grid */}
+                                <div className="grid grid-cols-2 gap-6 py-4 border-y border-[var(--border)]">
+                                    <div className="space-y-1">
+                                        <p className="text-[10px] font-medium text-[var(--muted-foreground)] uppercase">Due Date</p>
+                                        <div className="flex items-center gap-2 text-sm font-medium text-[var(--foreground)]">
+                                            <Clock className={cn("h-4 w-4", getDueUrgency(selectedItem.due_date))} />
+                                            {selectedItem.due_date ? new Date(selectedItem.due_date).toLocaleDateString(undefined, { dateStyle: 'long' }) : 'No Deadline'}
+                                            <span className={cn("text-xs font-normal", getDueUrgency(selectedItem.due_date))}>
+                                                ({getDaysUntil(selectedItem.due_date)})
+                                            </span>
+                                        </div>
+                                    </div>
+                                    {view === "payments" && (
+                                        <div className="space-y-1">
+                                            <p className="text-[10px] font-medium text-[var(--muted-foreground)] uppercase">Amount Due</p>
+                                            <p className="text-lg font-bold text-[var(--foreground)]">
+                                                {(selectedItem as EmailPayment).currency} {(selectedItem as EmailPayment).amount?.toLocaleString()}
+                                            </p>
+                                        </div>
+                                    )}
+                                    {view === "tasks" && (
+                                        <div className="space-y-1">
+                                            <p className="text-[10px] font-medium text-[var(--muted-foreground)] uppercase">Priority</p>
+                                            <div className="flex items-center gap-2">
+                                                <span className={cn(
+                                                    "px-2 py-0.5 rounded text-[10px] font-bold uppercase",
+                                                    PRIORITY_STYLES[(selectedItem as EmailTask).priority]
+                                                )}>
+                                                    {(selectedItem as EmailTask).priority}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Description */}
+                                <div className="space-y-2">
+                                    <h4 className="text-sm font-semibold text-[var(--foreground)]">Information</h4>
+                                    <p className="text-sm text-[var(--muted-foreground)] leading-relaxed">
+                                        {selectedItem.description || "No additional information extracted."}
+                                    </p>
+                                </div>
+
+                                {/* Email Context */}
+                                <div className="rounded-xl bg-[var(--accent)] p-4 space-y-3">
+                                    <h4 className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider flex items-center gap-2">
+                                        <Mail className="h-3.5 w-3.5" />
+                                        Source Email
+                                    </h4>
+                                    <div className="space-y-1">
+                                        <p className="text-sm font-medium text-[var(--foreground)]">{selectedItem.email_from}</p>
+                                        <p className="text-xs text-[var(--muted-foreground)] italic">&quot;{selectedItem.email_subject}&quot;</p>
+                                    </div>
+                                    <button
+                                        onClick={() => router.push(`/dashboard/email?provider=google&query=from:${selectedItem.email_from}`)}
+                                        className="text-xs text-[var(--primary)] font-medium hover:underline flex items-center gap-1"
+                                    >
+                                        View in Inbox
+                                        <ChevronRight className="h-3 w-3" />
+                                    </button>
+                                </div>
+
+                                {view === "payments" && (selectedItem as EmailPayment).is_critical_document && (
+                                    <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-900/10 p-4">
+                                        <AlertTriangle className="h-5 w-5 text-red-500 mt-0.5" />
+                                        <div>
+                                            <h4 className="text-sm font-bold text-red-700 dark:text-red-400">Critical Document Action</h4>
+                                            <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                                                {(selectedItem as EmailPayment).critical_document_details}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                        ))
+                        </div>
+                    ) : (
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-12 text-center shadow-sm min-h-[400px] flex flex-col items-center justify-center">
+                            <div className="h-16 w-16 rounded-full bg-[var(--accent)] flex items-center justify-center mb-4">
+                                <ListTodo className="h-8 w-8 text-[var(--muted-foreground)]" />
+                            </div>
+                            <h2 className="text-lg font-semibold text-[var(--foreground)]">Select an item</h2>
+                            <p className="mt-2 text-sm text-[var(--muted-foreground)] max-w-xs">
+                                Choose a task or payment from the list to see full details and mark as completed.
+                            </p>
+                        </div>
                     )}
                 </div>
-            )}
+            </div>
         </div>
     );
 }
+
+
+
