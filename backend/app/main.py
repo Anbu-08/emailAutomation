@@ -31,7 +31,7 @@ app.include_router(travel.router)
 app.include_router(chat.router)
 app.include_router(email_intelligence.router)
 app.include_router(webhooks.router)
-app.include_router(ws.router)
+app.include_router(ws.router, prefix="/api")
 
 
 @app.get("/api/health")

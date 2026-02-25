@@ -26,16 +26,21 @@ async def google_pubsub_webhook(request: Request, db: AsyncSession = Depends(get
     """
     try:
         body = await request.json()
+        logger.info(f"Received Pub/Sub webhook: {json.dumps(body)}")
+        
         if not body or "message" not in body:
+            logger.warning("Pub/Sub webhook missing 'message' in body")
             return {"status": "ignored"}
 
         # Pub/Sub sends data in base64
         data_b64 = body["message"].get("data")
         if not data_b64:
+            logger.warning("Pub/Sub webhook missing 'data' in message")
             return {"status": "ignored"}
 
         data_str = base64.b64decode(data_b64).decode("utf-8")
         data = json.loads(data_str)
+        logger.info(f"Decoded Pub/Sub data: {data}")
 
         email_address = data.get("emailAddress")
         history_id = data.get("historyId")
@@ -53,6 +58,7 @@ async def google_pubsub_webhook(request: Request, db: AsyncSession = Depends(get
             user = result.scalar_one_or_none()
             
             if user:
+                logger.info(f"Matching user found: {user.id}. Sending WS notification.")
                 # Notify the user's frontend via WebSocket
                 await manager.send_personal_message(
                     {
@@ -63,12 +69,14 @@ async def google_pubsub_webhook(request: Request, db: AsyncSession = Depends(get
                     },
                     str(user.id)
                 )
-                logger.info(f"Notified user {user.id} of Gmail update")
+                logger.info(f"Successfully notified user {user.id} of Gmail update")
             else:
-                logger.warning(f"Received Gmail update for unknown user: {email_address}")
+                logger.warning(f"Received Gmail update for unknown user/email: {email_address}")
+        else:
+            logger.warning("Pub/Sub data missing 'emailAddress'")
 
         return {"status": "success"}
     except Exception as e:
-        logger.error(f"Error processing Google Pub/Sub webhook: {e}")
+        logger.error(f"Error processing Google Pub/Sub webhook: {e}", exc_info=True)
         # Pub/Sub will retry on non-200 responses
         return {"status": "error", "message": str(e)}

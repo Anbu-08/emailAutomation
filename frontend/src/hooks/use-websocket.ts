@@ -19,11 +19,17 @@ export function useWebsocket() {
 
     // Use current location to determine WS protocol (ws or wss)
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = process.env.NEXT_PUBLIC_API_URL 
+    // Force backend port if on localhost to avoid connecting to frontend port 3000
+    let host = process.env.NEXT_PUBLIC_API_URL
       ? process.env.NEXT_PUBLIC_API_URL.replace(/^http/, "ws")
-      : `${protocol}//${window.location.host}`;
-    
-    const wsUrl = `${host}/ws/${accessToken}`;
+      : `${protocol}//${window.location.hostname}:8000`;
+
+    // If NEXT_PUBLIC_API_URL was just "/api", make it absolute
+    if (host.startsWith("ws:///") || host.startsWith("wss:///")) {
+      host = `${protocol}//${window.location.hostname}:8000/api`;
+    }
+
+    const wsUrl = `${host}/api/ws/${accessToken}`;
 
     console.log("Connecting to WebSocket:", wsUrl);
 
@@ -53,7 +59,7 @@ export function useWebsocket() {
       console.log("WebSocket disconnected");
       setIsConnected(false);
       socketRef.current = null;
-      
+
       // Reconnect after 5 seconds
       if (accessToken) {
         reconnectTimeoutRef.current = setTimeout(() => {
